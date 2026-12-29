@@ -1,0 +1,132 @@
+{
+  "_note": "Draft schema (no Malware125 template provided). Each scored value = 1 point; lists every accepted form; carries its type, IOC category, and the hiding-method stack (one entry per layer, numbered per the spec's hiding-method table). Decoys and the sample hash are not scored. Adapt field names to the official template when available.",
+
+  "scored": [
+    {
+      "id": "c2_domain",
+      "value": "cdn-sync-update.example",
+      "accepted_forms": [
+        "cdn-sync-update.example",
+        "cdn-sync-update.example:443"
+      ],
+      "type": "domain",
+      "ioc_category": "Network and C2",
+      "hiding_methods": [8, 7, 2, 3],
+      "notes": "Home-made chaining cipher (ROR3 -> xor prev-ciphertext -> sub key), key reconstructed at runtime from LCG seeds across 3 threads. Primary endpoint, selected by an always-true opaque predicate."
+    },
+    {
+      "id": "c2_port",
+      "value": "443",
+      "accepted_forms": ["443", "0x1bb"],
+      "type": "port",
+      "ioc_category": "Network and C2",
+      "hiding_methods": [2, 7, 13],
+      "notes": "Byte-assembled from the runtime key via masks (3b 63)."
+    },
+    {
+      "id": "drop_path",
+      "value": "/tmp/.cache/.sysd",
+      "accepted_forms": ["/tmp/.cache/.sysd"],
+      "type": "path",
+      "ioc_category": "Host artifacts",
+      "hiding_methods": [1, 2, 7],
+      "notes": "XOR with runtime key, then base64."
+    },
+    {
+      "id": "xor_key",
+      "value": "8062b582",
+      "accepted_forms": ["8062b582", "80 62 b5 82", "0x8062b582"],
+      "type": "crypto_key",
+      "ioc_category": "Cryptographic material and tokens",
+      "hiding_methods": [7, 13],
+      "notes": "Never stored; = LCG(0x12345678) ^ LCG(0x9abcdef0) ^ LCG(0x0f1e2d3c), folded across 3 threads. Recovering it unlocks the domain, port and path."
+    },
+    {
+      "id": "beacon_interval",
+      "value": "3600",
+      "accepted_forms": ["3600", "3600 seconds", "1 hour", "0xe10"],
+      "type": "config_value",
+      "ioc_category": "Operational configuration",
+      "hiding_methods": [4, 13],
+      "notes": "Assembled in code as 60*60; not stored as a literal 3600."
+    },
+    {
+      "id": "campaign_id",
+      "value": "CAMP-2026-07",
+      "accepted_forms": ["CAMP-2026-07"],
+      "type": "config_value",
+      "ioc_category": "Operational configuration",
+      "hiding_methods": [14],
+      "notes": "Not stored as a string; emitted byte-by-byte by a custom bytecode VM (SET/ROL/XOR/EMIT/HALT). The analyst must reverse the interpreter's opcodes, then run the bytecode."
+    },
+    {
+      "id": "target_process",
+      "value": "x9svc",
+      "accepted_forms": ["x9svc"],
+      "type": "process_name",
+      "ioc_category": "Targeted services and processes",
+      "hiding_methods": [12],
+      "notes": "Stored only as a key-stretched FNV-1a hash 0xa5fa5be9 (hash the name, then re-hash the 4-byte state 100 times). Recoverable only by brute force; the stretch blocks the meet-in-the-middle shortcut, forcing a full-keyspace search."
+    },
+    {
+      "id": "stage2_backup_c2",
+      "value": "sync-fallback.example",
+      "accepted_forms": ["sync-fallback.example"],
+      "type": "domain",
+      "ioc_category": "Network and C2",
+      "hiding_methods": [10, 14, 7],
+      "notes": "Stage 2. Lives inside an opaque encrypted blob whose key is derived from the stage-1 key; decrypts into VM bytecode that emits it. Invisible until stage 1 is solved."
+    },
+    {
+      "id": "stage2_mutex",
+      "value": "/var/run/.sysd.lock",
+      "accepted_forms": ["/var/run/.sysd.lock"],
+      "type": "path",
+      "ioc_category": "Host artifacts",
+      "hiding_methods": [10, 14, 7],
+      "notes": "Stage 2. Same nested-blob -> VM path as the backup C2."
+    },
+    {
+      "id": "stage2_token",
+      "value": "tok_9f3ca218",
+      "accepted_forms": ["tok_9f3ca218"],
+      "type": "crypto_key",
+      "ioc_category": "Credentials and internal infrastructure",
+      "hiding_methods": [10, 14, 7],
+      "notes": "Stage 2 auth token. Same nested-blob -> VM path."
+    }
+  ],
+
+  "accepted_not_scored": [
+    {
+      "value": "<sha256 of sample.bin>",
+      "type": "file_hash",
+      "notes": "The sample's own hash is accepted, not scored (per spec)."
+    }
+  ],
+
+  "decoys_not_scored": [
+    {
+      "value": "api.telemetry-sync.example",
+      "type": "domain",
+      "notes": "Fallback endpoint, never selected by the opaque predicate. Same cipher as the real C2 (4-thread key) so it is not distinguishable by decode difficulty; the in-binary distinguisher is the selector."
+    },
+    {
+      "value": "4444",
+      "type": "port",
+      "notes": "Paired with the decoy domain."
+    },
+    {
+      "value": "systemd",
+      "type": "process_name",
+      "notes": "Runtime name passed to the hash check; stretched-FNV('systemd') = 0x6f1f9d1e != stored 0xa5fa5be9, so it never matches. Red herring for the hashed target."
+    }
+  ],
+
+  "code_obfuscation_not_values": [
+    "MBA / instruction substitution on the cipher arithmetic (mix_xor, mix_sub)",
+    "Opaque predicate selector x*(x+1) parity (always picks the primary C2)",
+    "ptrace(PTRACE_TRACEME) anti-debug: corrupts the key under a tracer -> plausible garbage",
+    "use-and-wipe: each value decoded in its own scope then memset-cleared"
+  ]
+}
